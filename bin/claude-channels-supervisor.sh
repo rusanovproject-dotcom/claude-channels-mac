@@ -55,9 +55,39 @@ if ! "$TMUX_BIN" has-session -t "$SESSION" 2>/dev/null; then
     "cd '$WORKDIR' && exec ${CAFFEINATE_PREFIX}'$CLAUDE' --channels '$PLUGIN'"
 fi
 
-# Foreground-нянька: блокируемся, пока tmux-сессия жива.
+# Foreground-нянька: блокируемся, пока tmux-сессия жива, и сторожим здоровье.
+#
+# Зачем не просто `while has-session; sleep`: официальный плагин при долгой
+# работе + сне мака деградирует — claude и поллер живы, но MCP-связь между
+# ними рвётся, и бот молчит при живом процессе. launchd этого не видит (процесс
+# же жив). Поэтому нянька активно ловит два триггера деградации и пересоздаёт
+# сессию со свежей связью:
+#   1) пробуждение после сна — если между тиками прошло >> 5с, мак спал;
+#   2) слишком старая сессия — превентивный рестарт раз в сутки (для машин,
+#      которые не засыпают, например Mac mini).
+WAKE_GAP_THRESHOLD=120     # сек простоя между тиками → мак спал → bridge мог деградировать
+MAX_SESSION_AGE=86400      # сек (24ч) → превентивно пересоздать давнюю сессию
+
+last="$(date +%s)"
+session_start="$last"
+
 while "$TMUX_BIN" has-session -t "$SESSION" 2>/dev/null; do
   sleep 5
+  now="$(date +%s)"
+  gap=$(( now - last ))
+  age=$(( now - session_start ))
+  last="$now"
+
+  if [ "$gap" -gt "$WAKE_GAP_THRESHOLD" ]; then
+    echo "$(date) пробуждение после сна (~${gap}s простоя) — пересоздаю сессию для свежего MCP-bridge" >&2
+    "$TMUX_BIN" kill-session -t "$SESSION" 2>/dev/null || true
+    break
+  fi
+  if [ "$age" -gt "$MAX_SESSION_AGE" ]; then
+    echo "$(date) сессия живёт >${MAX_SESSION_AGE}s — превентивный рестарт ради свежего bridge" >&2
+    "$TMUX_BIN" kill-session -t "$SESSION" 2>/dev/null || true
+    break
+  fi
 done
 
 echo "$(date) сессия '$SESSION' исчезла — выхожу с кодом 1, launchd поднимет заново" >&2
