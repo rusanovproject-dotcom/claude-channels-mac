@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Шаблон LaunchAgent. install.sh подставит __USER__, __HOME__ и __SUPERVISOR__
+  и положит результат в ~/Library/LaunchAgents/com.__USER__.claude-channels.plist
+
+  LaunchAgent (не Daemon) — потому что нужен доступ к login keychain, где лежит
+  авторизация claude, и к пользовательской сессии. Стартует после логина юзера.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.__USER__.claude-channels</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__SUPERVISOR__</string>
+    </array>
+
+    <!-- RunAtLoad: подняться при логине / перезагрузке. KeepAlive: поднять после краха. -->
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Пауза между рестартами — не молотить CPU, если что-то падает в цикле. -->
+    <key>ThrottleInterval</key>
+    <integer>15</integer>
+
+    <!-- launchd не наследует shell-окружение. HOME и PATH задаём явно. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>__HOME__</string>
+        <key>PATH</key>
+        <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>__HOME__/Library/Logs/claude-channels.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/claude-channels.err.log</string>
+</dict>
+</plist>
